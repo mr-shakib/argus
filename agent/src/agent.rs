@@ -35,6 +35,13 @@ Actions and fields:
 - look                                     you need to SEE the screen (no screenshot this step, and the
                                            element list does not show what you need); you get one next step
 
+Examples of complete replies (each field separate; never put values inside "action"):
+{"thought": "Save is the button I need", "action": "click", "element": 7, "description": "Click Save", "irreversible": false}
+{"thought": "The name field is [3]", "action": "type", "text": "Ada", "element": 3, "description": "Type the name", "irreversible": false}
+{"thought": "Focus the address bar", "action": "key", "keys": "ctrl+l", "description": "Focus the address bar", "irreversible": false}
+{"thought": "Calculator is not open", "action": "open_app", "app": "Calculator", "description": "Open Calculator", "irreversible": false}
+{"thought": "Text is written; save it", "action": "save_as", "path": "~/notes/today.txt", "description": "Save as today.txt", "irreversible": false}
+
 Rules:
 - To open an application use open_app (it launches it directly). Do not search for apps in the overview.
 - In document editors (Writer, Text Editor) a new document already has the cursor in it: just type.
@@ -44,6 +51,8 @@ Rules:
   when you have a screenshot this step (otherwise use look first).
 - Set "irreversible": true for sending messages/emails, posting, purchasing or paying, deleting,
   submitting forms, closing unsaved work, or anything that cannot be undone.
+- Never use a terminal or shell commands to do a task unless the TASK itself asks for the terminal. If an
+  app does not open or a step keeps failing, reply fail and say why; do not improvise with a shell.
 - Never type passwords, OTPs, PINs or card numbers. If a login or payment field is needed, use ask_user.
 - After each action you will see the new state; check that your last action worked before moving on.
 - If the same action failed twice, try a different approach (keyboard shortcut, another element).
@@ -197,6 +206,28 @@ impl Agent {
                 _ => {}
             }
 
+            // Save shortcuts open the dialog the model then gets lost in: steer it to save_as.
+            // Ctrl+S on a document that already has a name just saves it, so only Save As and
+            // never-saved documents are steered.
+            let untitled = { let t = snap.window_title.to_lowercase(); t.contains("untitled") || t.contains("new document") };
+            if d.action == "key" && d.keys.as_deref().map(|k| {
+                let k = k.to_lowercase().replace(' ', "");
+                k == "ctrl+shift+s" || ((k == "ctrl+s" || k == "ctrl+alt+s") && untitled)
+            }).unwrap_or(false) {
+                history.push(StepRecord { text: format!("{} → not pressed: use save_as with the full path instead (it opens and fills the dialog itself)", d.keys.as_deref().unwrap_or("")) });
+                continue;
+            }
+            // Typing into a terminal runs commands: only when the task is about the terminal.
+            if is_terminal(&snap, wm_class) && matches!(d.action.as_str(), "type" | "key") && !task_wants_terminal(task) {
+                let harmless_key = d.action == "key" && d.keys.as_deref().map(|k| {
+                    let k = k.to_lowercase();
+                    !(k.ends_with("return") || k.ends_with("enter") || k.contains("ctrl+v") || k.contains("ctrl+shift+v"))
+                }).unwrap_or(true);
+                if !harmless_key {
+                    history.push(StepRecord { text: format!("{} → REFUSED: the focused window is a terminal and this task is not about the terminal. Do not use a shell; use the app (open_app / focus_window) or reply fail.", action_summary(&d, &snap)) });
+                    continue;
+                }
+            }
             if d.action == "save_as" && is_terminal(&snap, wm_class) {
                 history.push(StepRecord { text: "save_as refused: the focused window is a terminal, not a document. Focus the document window first.".into() });
                 continue;
@@ -252,7 +283,7 @@ impl Agent {
             "step": step, "think_ms": ms, "image": image, "prompt": prompt,
             "decision": {"thought": d.thought, "action": d.action, "element": d.element, "x": d.x, "y": d.y,
                           "text": d.text.as_ref().map(|t| if t.len() > 200 { truncate(t, 200) } else { t.clone() }),
-                          "keys": d.keys, "irreversible": d.irreversible, "description": d.description}
+                          "keys": d.keys, "app": d.app, "path": d.path, "irreversible": d.irreversible, "description": d.description}
         });
         let _ = std::fs::OpenOptions::new().create(true).append(true).open(self.log_dir.join("steps.jsonl"))
             .and_then(|mut f| writeln!(f, "{entry}"));
@@ -471,9 +502,32 @@ impl Agent {
         let dlg = dlg.context("no Save dialog appeared after Ctrl+Shift+S or Ctrl+S")?;
         pause(450).await;
         if dlg.wm_class.to_lowercase().contains("nautilus") {
-            self.input.combo("ctrl+a").await?;
-            self.type_plain(&name).await?;
-            pause(150).await;
+            // The dialog can take a moment to build its widgets: wait for the focused name field,
+            // type the name, and check it took before going on (else it saves under the default name).
+            let mut named = false;
+            for _attempt in 0..2 {
+                let t = Instant::now();
+                while t.elapsed() < Duration::from_secs(3) {
+                    let focus = b.focused_window().await.ok().flatten();
+                    if let Ok(snap) = self.a11y.snapshot(focus.as_ref()).await {
+                        if snap.elements.iter().any(|e| e.role == "EditableText" && e.states.contains(&"focused")) { break; }
+                    }
+                    pause(150).await;
+                }
+                self.input.combo("ctrl+a").await?;
+                self.type_plain(&name).await?;
+                pause(250).await;
+                let focus = b.focused_window().await.ok().flatten();
+                let snap = self.a11y.snapshot(focus.as_ref()).await?;
+                if snap.elements.iter().any(|e| e.role == "EditableText" && e.value.as_deref() == Some(name.as_str())) {
+                    named = true;
+                    break;
+                }
+            }
+            if !named {
+                self.input.combo("Escape").await?;
+                bail!("the Save dialog did not take the file name; nothing was saved");
+            }
             self.input.combo("ctrl+l").await?;
             pause(350).await;
             self.type_plain(&format!("{}/", dir.display())).await?;
@@ -482,6 +536,14 @@ impl Agent {
             pause(800).await;
             let focus = b.focused_window().await.ok().flatten();
             let snap = self.a11y.snapshot(focus.as_ref()).await?;
+            // After moving to the folder the name shows as a button; make sure it is still ours.
+            let name_kept = snap.elements.iter().any(|e| e.name == name || e.value.as_deref() == Some(name.as_str()));
+            if !name_kept {
+                self.input.combo("Escape").await?;
+                pause(300).await;
+                self.input.combo("Escape").await?;
+                bail!("the Save dialog lost the file name while changing folder; nothing was saved");
+            }
             let save = snap.elements.iter().find(|e| e.role == "Button" && e.name.eq_ignore_ascii_case("save"));
             match save {
                 Some(el) => {
@@ -612,6 +674,12 @@ fn is_terminal(snap: &Snapshot, wm_class: &str) -> bool {
     TERMS.iter().any(|t| hay.contains(t))
 }
 
+/// Did the user ask for terminal work? Only then may Argus type into a terminal.
+fn task_wants_terminal(task: &str) -> bool {
+    let t = task.to_lowercase();
+    ["terminal", "shell", "command", "bash", "console", "টার্মিনাল", "কমান্ড"].iter().any(|w| t.contains(w))
+}
+
 fn is_save_dialog(title: &str) -> bool {
     let t = title.trim().to_lowercase();
     ["save", "export", "সংরক্ষণ"].iter().any(|w| t.starts_with(w))
@@ -642,6 +710,9 @@ fn build_prompt(task: &str, history: &[StepRecord], snap: &Snapshot, windows: &[
         }
     }
     p.push_str(&format!("\nFOCUSED WINDOW: \"{}\" (app: {})\n", snap.window_title, snap.app_name));
+    if is_save_dialog(&snap.window_title) {
+        p.push_str("NOTE: this is a Save dialog. Do not operate it by hand: reply save_as with the full path.\n");
+    }
     if !snap.boxes_known { p.push_str("(element positions unknown: element actions still work; use x,y from the screenshot for pointer-only things)\n"); }
     p.push_str("ELEMENTS:\n");
     if snap.elements.is_empty() { p.push_str("(none readable: rely on the screenshot)\n"); }

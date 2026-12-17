@@ -10,7 +10,8 @@ KB="/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/argus/"
 pkill -x argus 2>/dev/null || true
 gnome-extensions disable "$UUID" 2>/dev/null || true
 rm -rf "$HOME/.local/share/gnome-shell/extensions/$UUID"
-rm -f "$HOME/.local/bin/argus" "$HOME/.config/autostart/argus-listen.desktop"
+rm -f "$HOME/.local/bin/argus" "$HOME/.config/autostart/argus-listen.desktop" \
+      "$HOME/.local/share/applications/argus.desktop" "$HOME/.local/share/icons/hicolor/scalable/apps/argus.svg"
 
 # Remove the Super+Alt+A shortcut from the custom keybinding list.
 LIST="$(gsettings get org.gnome.settings-daemon.plugins.media-keys custom-keybindings)"

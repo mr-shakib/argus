@@ -67,6 +67,13 @@ enum Cmd {
     Listen,
     /// Toggle recording in the running listener (what the shortcut calls).
     Ptt,
+    /// Run a typed task through the background listener (what the command bar calls).
+    Task {
+        #[arg(required = true, num_args = 1..)]
+        text: Vec<String>,
+    },
+    /// Open the command bar (Super+Alt+Space); falls back to a dialog without the extension.
+    Open,
     /// Install the Super+Alt+A shortcut and start the listener at login.
     SetupVoice,
     /// Transcribe a 16 kHz WAV file (tests speech-to-text).
@@ -163,6 +170,17 @@ async fn main() -> Result<()> {
         }
         Cmd::Listen => voice::listen(cfg).await,
         Cmd::Ptt => voice::poke("toggle").await,
+        Cmd::Task { text } => voice::submit_task(cfg, &text.join(" ")).await,
+        Cmd::Open => {
+            if let Some(b) = bridge::Bridge::connect().await {
+                if b.show_launcher().await.is_ok() { return Ok(()); }
+            }
+            let out = std::process::Command::new("zenity")
+                .args(["--entry", "--title=Argus", "--width=520", "--text=Tell Argus what to do:"]).output()?;
+            let text = String::from_utf8_lossy(&out.stdout).trim().to_string();
+            if text.is_empty() { return Ok(()); }
+            voice::submit_task(cfg, &text).await
+        }
         Cmd::SetupVoice => voice::setup(),
         Cmd::Hear { wav } => {
             let t = std::time::Instant::now();
@@ -264,7 +282,11 @@ async fn doctor(cfg: &config::Config) -> Result<()> {
     }
     let br = bridge::Bridge::connect().await;
     println!("{}bridge extension{}", ok(br.is_some()), if br.is_none() { " (install, then log out and in once)" } else { "" });
-    println!("{}DeepSeek key ({})", ok(cfg.api_key().is_ok()), cfg.model);
+    if cfg.is_local() {
+        println!("{}local model {} at {}", ok(true), cfg.model, cfg.base_url);
+    } else {
+        println!("{}API key for {} ({})", ok(cfg.api_key().is_ok()), cfg.base_url, cfg.model);
+    }
     println!("{}remote-desktop permission saved", ok(config::load_restore_token().is_some()));
     Ok(())
 }

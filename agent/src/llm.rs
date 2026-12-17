@@ -61,15 +61,18 @@ pub struct Llm {
     url: String,
     key: String,
     model: String,
+    reasoning_effort: Option<String>,
 }
 
 impl Llm {
     pub fn new(cfg: &Config) -> Result<Self> {
         Ok(Self {
-            http: reqwest::Client::builder().timeout(std::time::Duration::from_secs(90)).build()?,
+            // A local model may need to load into memory on the first call.
+            http: reqwest::Client::builder().timeout(std::time::Duration::from_secs(if cfg.is_local() { 300 } else { 90 })).build()?,
             url: format!("{}/chat/completions", cfg.base_url.trim_end_matches('/')),
             key: cfg.api_key()?.to_string(),
             model: cfg.model.clone(),
+            reasoning_effort: cfg.reasoning_effort.clone(),
         })
     }
 
@@ -97,7 +100,7 @@ impl Llm {
             let b64 = base64::engine::general_purpose::STANDARD.encode(bytes);
             content.push(json!({"type": "image_url", "image_url": {"url": format!("data:image/jpeg;base64,{b64}"), "detail": "high"}}));
         }
-        let body = json!({
+        let mut body = json!({
             "model": self.model,
             "messages": [
                 {"role": "system", "content": system},
@@ -108,12 +111,13 @@ impl Llm {
             // deepseek-flash reasons before answering and those tokens count here (700 was too few).
             "max_tokens": 4000
         });
+        if let Some(r) = &self.reasoning_effort { body["reasoning_effort"] = json!(r); }
         let resp = self.http.post(&self.url).bearer_auth(&self.key).json(&body).send().await
-            .context("DeepSeek request failed").map_err(|e| (e, none))?;
+            .context("model request failed").map_err(|e| (e, none))?;
         let status = resp.status();
-        let v: Value = resp.json().await.context("DeepSeek returned non-JSON").map_err(|e| (e, none))?;
+        let v: Value = resp.json().await.context("model server returned non-JSON").map_err(|e| (e, none))?;
         if !status.is_success() {
-            return Err((anyhow::anyhow!("DeepSeek error {status}: {}", v.get("error").map(|e| e.to_string()).unwrap_or_else(|| v.to_string())), none));
+            return Err((anyhow::anyhow!("model server error {status}: {}", v.get("error").map(|e| e.to_string()).unwrap_or_else(|| v.to_string())), none));
         }
         let usage = Usage {
             prompt: v["usage"]["prompt_tokens"].as_u64().unwrap_or(0),
@@ -134,9 +138,31 @@ impl Llm {
         let cleaned = text.trim().trim_start_matches("```json").trim_start_matches("```").trim_end_matches("```").trim();
         // The model sometimes plans ahead and sends several objects; act on the first, then look again.
         match serde_json::Deserializer::from_str(cleaned).into_iter::<Decision>().next() {
-            Some(Ok(d)) => Ok((d, usage)),
+            Some(Ok(mut d)) => { d.normalise(); Ok((d, usage)) }
             Some(Err(e)) => Err((anyhow::anyhow!("model reply was not a valid action ({e}, finish_reason={finish}): {text}"), usage)),
             None => Err((anyhow::anyhow!("empty model reply"), usage)),
+        }
+    }
+}
+
+impl Decision {
+    /// Small models put the argument inside "action": "click {43}", "type {hello}", "key ctrl+l".
+    pub fn normalise(&mut self) {
+        let raw = self.action.trim().to_string();
+        let Some((name, rest)) = raw.split_once(|c: char| c.is_whitespace() || c == '{' || c == '(' || c == '[') else {
+            self.action = raw.to_lowercase();
+            return;
+        };
+        let arg = rest.trim().trim_end_matches(['}', ')', ']']).trim().trim_matches(['"', '\'']).to_string();
+        self.action = name.trim().to_lowercase();
+        if arg.is_empty() { return; }
+        match self.action.as_str() {
+            "type" if self.text.is_none() => self.text = Some(arg),
+            "key" if self.keys.is_none() => self.keys = Some(arg),
+            "open_app" if self.app.is_none() => self.app = Some(arg),
+            "save_as" if self.path.is_none() => self.path = Some(arg),
+            _ if self.element.is_none() => self.element = arg.parse().ok(),
+            _ => {}
         }
     }
 }

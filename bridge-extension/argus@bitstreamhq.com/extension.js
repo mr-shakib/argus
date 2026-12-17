@@ -66,6 +66,7 @@ const IFACE = `
     <method name="ClearEffects"/>
     <method name="SetOverlayVisible"><arg type="b" direction="in" name="visible"/></method>
     <method name="ReloadOverlay"><arg type="s" direction="out" name="result"/></method>
+    <method name="ShowLauncher"/>
     <method name="OverlayInfo"><arg type="s" direction="out" name="info"/></method>
   </interface>
 </node>`;
@@ -91,6 +92,8 @@ export default class ArgusBridge extends Extension {
             this._settings = this.getSettings('org.gnome.shell.extensions.argus');
             Main.wm.addKeybinding('stop-agent', this._settings, Meta.KeyBindingFlags.NONE,
                 Shell.ActionMode.ALL, () => this._markTakeover('Stopped (Ctrl+Super+Esc)'));
+            Main.wm.addKeybinding('open-launcher', this._settings, Meta.KeyBindingFlags.NONE,
+                Shell.ActionMode.NORMAL | Shell.ActionMode.OVERVIEW, () => this._fx.openLauncher());
             this._keybound = true;
         } catch (e) {
             console.warn(`argus: stop shortcut unavailable: ${e}`);
@@ -98,7 +101,10 @@ export default class ArgusBridge extends Extension {
     }
 
     disable() {
-        if (this._keybound) Main.wm.removeKeybinding('stop-agent');
+        if (this._keybound) {
+            Main.wm.removeKeybinding('stop-agent');
+            Main.wm.removeKeybinding('open-launcher');
+        }
         this._keybound = false;
         this._stopPolling();
         if (this._ownerId) Gio.bus_unown_name(this._ownerId);
@@ -110,7 +116,9 @@ export default class ArgusBridge extends Extension {
         this._settings = null;
     }
 
-    Version() { return 4; }
+    Version() { return 5; }
+
+    ShowLauncher() { this._fx.openLauncher(); }
 
     // Loads a fresh copy of overlay.js (a new file name is a new module), so visuals change without a logout.
     ReloadOverlay() {

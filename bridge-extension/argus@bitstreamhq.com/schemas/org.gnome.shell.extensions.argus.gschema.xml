@@ -5,5 +5,9 @@
       <default><![CDATA[['<Control><Super>Escape']]]></default>
       <summary>Stop the desktop agent immediately</summary>
     </key>
+    <key name="open-launcher" type="as">
+      <default><![CDATA[['<Super><Alt>space']]]></default>
+      <summary>Open the Argus command bar</summary>
+    </key>
   </schema>
 </schemalist>

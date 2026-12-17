@@ -28,6 +28,7 @@ trait Bridge {
     fn clear_effects(&self) -> zbus::Result<()>;
     fn set_overlay_visible(&self, visible: bool) -> zbus::Result<()>;
     fn reload_overlay(&self) -> zbus::Result<String>;
+    fn show_launcher(&self) -> zbus::Result<()>;
     fn overlay_info(&self) -> zbus::Result<String>;
 }
 
@@ -103,6 +104,8 @@ impl Bridge {
         tokio::time::sleep(std::time::Duration::from_millis(700)).await;
         Ok(self.proxy.overlay_info().await?)
     }
+
+    pub async fn show_launcher(&self) -> Result<()> { Ok(self.proxy.show_launcher().await?) }
 
     pub async fn overlay(&self, visible: bool) {
         if self.animated { let _ = self.proxy.set_overlay_visible(visible).await; } else if !visible { self.hide().await; }

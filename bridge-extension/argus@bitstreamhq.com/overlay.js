@@ -5,9 +5,10 @@ import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import St from 'gi://St';
 import Clutter from 'gi://Clutter';
+import Shell from 'gi://Shell';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
-export const OVERLAY_VERSION = 6;
+export const OVERLAY_VERSION = 7;
 
 const ACCENT = '#2EC4B6';
 const INK = '#0F1416';
@@ -257,6 +258,118 @@ class Pill {
     }
 }
 
+// Command bar (Super+Alt+Space or the Argus app icon): type a task, Enter runs it.
+class CommandBar {
+    constructor(parent, extPath) {
+        this._history = [];
+        this._pos = -1;
+        this._grab = null;
+
+        this.backdrop = new St.Widget({reactive: true, visible: false, opacity: 0});
+        this.backdrop.set_style('background-color: rgba(0,0,0,0.18);');
+        this.backdrop.connect('button-press-event', () => { this.close(); return Clutter.EVENT_STOP; });
+        parent.add_child(this.backdrop);
+
+        this.card = new St.BoxLayout({vertical: true, reactive: true, visible: false, opacity: 0, width: 620});
+        this.card.set_style(`background-color: rgba(15,20,22,0.97); border: 1px solid rgba(46,196,182,0.55);
+            border-radius: 18px; padding: 14px 16px 10px 16px; spacing: 8px;`);
+        parent.add_child(this.card);
+
+        const row = new St.BoxLayout({style: 'spacing: 12px;'});
+        const eyeFile = Gio.File.new_for_path(`${extPath}/argus-eye.svg`);
+        row.add_child(new St.Icon({gicon: new Gio.FileIcon({file: eyeFile}), icon_size: 26, y_align: Clutter.ActorAlign.CENTER}));
+        this.entry = new St.Entry({hint_text: 'Tell Argus what to do…', can_focus: true, x_expand: true,
+            y_align: Clutter.ActorAlign.CENTER});
+        this.entry.set_style(`font-size: 17px; color: #EDF2F2; background-color: transparent; border: none;
+            box-shadow: none; padding: 6px 2px; caret-color: ${ACCENT};`);
+        row.add_child(this.entry);
+        this.mic = new St.Button({can_focus: true, y_align: Clutter.ActorAlign.CENTER,
+            child: new St.Icon({icon_name: 'audio-input-microphone-symbolic', icon_size: 18})});
+        this.mic.set_style(`color: ${ACCENT}; border: 1px solid rgba(46,196,182,0.55); border-radius: 999px; padding: 7px;`);
+        this.mic.connect('clicked', () => this._talk());
+        row.add_child(this.mic);
+        this.card.add_child(row);
+
+        const hint = new St.Label({text: 'Enter to run  ·  Esc to close  ·  ↑ earlier commands  ·  Super+Alt+A to talk'});
+        hint.set_style('font-size: 11px; color: rgba(237,242,242,0.45); padding-left: 38px;');
+        this.card.add_child(hint);
+
+        this.entry.clutter_text.connect('activate', () => this._submit());
+        this.entry.clutter_text.connect('key-press-event', (_a, ev) => {
+            const k = ev.get_key_symbol();
+            if (k === Clutter.KEY_Escape) { this.close(); return Clutter.EVENT_STOP; }
+            if (k === Clutter.KEY_Up || k === Clutter.KEY_Down) { this._recall(k === Clutter.KEY_Up ? 1 : -1); return Clutter.EVENT_STOP; }
+            return Clutter.EVENT_PROPAGATE;
+        });
+    }
+
+    get isOpen() { return this._grab !== null; }
+
+    open() {
+        if (this.isOpen) return;
+        if (Main.overview.visible) Main.overview.hide();
+        const mon = Main.layoutManager.primaryMonitor ?? {x: 0, y: 0, width: global.stage.width, height: global.stage.height};
+        this.backdrop.set_position(0, 0);
+        this.backdrop.set_size(global.stage.width, global.stage.height);
+        this.card.set_position(mon.x + Math.floor((mon.width - 620) / 2), mon.y + Math.floor(mon.height * 0.22));
+        this.entry.text = '';
+        this._pos = -1;
+        for (const a of [this.backdrop, this.card]) {
+            a.remove_all_transitions();
+            a.visible = true;
+        }
+        this.card.translation_y = -10;
+        this.backdrop.ease({opacity: 255, duration: 140, mode: EASE});
+        this.card.ease({opacity: 255, translation_y: 0, duration: 180, mode: EASE});
+        this._grab = Main.pushModal(this.backdrop.get_parent(), {actionMode: Shell.ActionMode.POPUP});
+        this.entry.grab_key_focus();
+    }
+
+    close() {
+        if (!this.isOpen) return;
+        Main.popModal(this._grab);
+        this._grab = null;
+        this.backdrop.ease({opacity: 0, duration: 120, mode: EASE, onComplete: () => { this.backdrop.visible = false; }});
+        this.card.ease({opacity: 0, translation_y: -6, duration: 120, mode: EASE, onComplete: () => { this.card.visible = false; }});
+    }
+
+    destroy() { this.close(); }
+
+    _recall(dir) {
+        if (!this._history.length) return;
+        this._pos = Math.max(-1, Math.min(this._history.length - 1, this._pos + dir));
+        this.entry.text = this._pos < 0 ? '' : this._history[this._pos];
+        this.entry.clutter_text.set_cursor_position(-1);
+    }
+
+    _submit() {
+        const text = this.entry.text.trim();
+        if (!text) return;
+        this._history = [text, ...this._history.filter(h => h !== text)].slice(0, 30);
+        this.close();
+        runArgus(['task', text]);
+    }
+
+    _talk() {
+        this.close();
+        runArgus(['ptt']);
+    }
+}
+
+function runArgus(args) {
+    const local = GLib.build_filenamev([GLib.get_home_dir(), '.local', 'bin', 'argus']);
+    const exe = GLib.file_test(local, GLib.FileTest.IS_EXECUTABLE) ? local : GLib.find_program_in_path('argus');
+    if (!exe) {
+        Main.notify('Argus', 'The argus program was not found (run install.sh).');
+        return;
+    }
+    try {
+        Gio.Subprocess.new([exe, ...args], Gio.SubprocessFlags.STDOUT_SILENCE | Gio.SubprocessFlags.STDERR_SILENCE);
+    } catch (e) {
+        Main.notify('Argus', `Could not start argus: ${e.message}`);
+    }
+}
+
 // What the agent's status strings mean for the pill.
 function parseStatus(text) {
     let m;
@@ -288,12 +401,25 @@ export class Overlay {
 
         this._pill = new Pill(this._root, extPath);
         this._finishId = 0;
+
+        // The command bar sits in its own layer above the overlay.
+        this._barLayer = new St.Widget({reactive: false, x: 0, y: 0});
+        Main.uiGroup.add_child(this._barLayer);
+        this._bar = new CommandBar(this._barLayer, extPath);
+    }
+
+    openLauncher() {
+        Main.uiGroup.set_child_above_sibling(this._barLayer, null);
+        if (this._bar.isOpen) this._bar.close();
+        else this._bar.open();
     }
 
     destroy() {
         if (this._finishId) GLib.source_remove(this._finishId);
         this._finishId = 0;
         this._pill.destroy();
+        this._bar.destroy();
+        this._barLayer.destroy();
         this._root.destroy();
         this._root = null;
     }

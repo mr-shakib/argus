@@ -9,6 +9,8 @@ pub struct App {
     pub path: PathBuf,
     /// Lower-case strings a window of this app carries as its wm_class (desktop id, StartupWMClass).
     pub wm_keys: Vec<String>,
+    /// D-Bus name for apps started by D-Bus activation (DBusActivatable=true), e.g. org.gnome.Settings.
+    pub dbus_name: Option<String>,
     score: u32,
 }
 
@@ -43,6 +45,7 @@ pub fn find(query: &str) -> Option<App> {
             if p.extension().and_then(|x| x.to_str()) != Some("desktop") { continue; }
             let Ok(text) = std::fs::read_to_string(&p) else { continue };
             let (mut name, mut generic, mut keywords, mut wmclass, mut hidden, mut in_entry) = (String::new(), String::new(), String::new(), String::new(), false, false);
+            let mut dbus = false;
             for line in text.lines() {
                 let l = line.trim();
                 if l.starts_with('[') { in_entry = l == "[Desktop Entry]"; continue; }
@@ -51,6 +54,7 @@ pub fn find(query: &str) -> Option<App> {
                 else if let Some(v) = l.strip_prefix("GenericName=") { generic = v.to_string(); }
                 else if let Some(v) = l.strip_prefix("Keywords=") { keywords = v.to_string(); }
                 else if let Some(v) = l.strip_prefix("StartupWMClass=") { wmclass = v.to_lowercase(); }
+                else if l == "DBusActivatable=true" { dbus = true; }
                 else if l == "NoDisplay=true" || l == "Hidden=true" { hidden = true; }
                 else if l.starts_with("Type=") && l != "Type=Application" { hidden = true; }
             }
@@ -67,7 +71,9 @@ pub fn find(query: &str) -> Option<App> {
                 else if k.split(';').any(|w| w == q) { 30 }
                 else { 0 };
             if score > best.as_ref().map(|b| b.score).unwrap_or(0) {
-                best = Some(App { name, path: p.clone(), wm_keys: vec![id.clone(), wmclass.clone()], score });
+                let stem = p.file_stem().and_then(|s| s.to_str()).unwrap_or("").to_string();
+                best = Some(App { name, path: p.clone(), wm_keys: vec![id.clone(), wmclass.clone()],
+                                  dbus_name: dbus.then_some(stem), score });
             }
         }
     }
@@ -75,6 +81,18 @@ pub fn find(query: &str) -> Option<App> {
 }
 
 pub fn launch(app: &App) -> Result<()> {
+    // D-Bus activated apps (Files, Settings, Text Editor…): `gio launch` exits before its Activate
+    // call lands, which leaves the app running as a service with no window. Call Activate directly;
+    // gdbus waits for the reply, so the service has time to start.
+    if let Some(name) = &app.dbus_name {
+        let path = format!("/{}", name.replace('.', "/").replace('-', "_"));
+        let st = std::process::Command::new("gdbus")
+            .args(["call", "--session", "--dest", name, "--object-path", &path,
+                   "--method", "org.freedesktop.Application.Activate", "{}"])
+            .stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null())
+            .spawn();
+        if st.is_ok() { return Ok(()); }
+    }
     let st = std::process::Command::new("gio").arg("launch").arg(&app.path)
         .stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null())
         .spawn();

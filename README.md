@@ -14,7 +14,8 @@ argus run "open Settings and turn on Night Light"
 argus run "open Text Editor, write 'meeting at 5' and save it as ~/notes/today.txt"
 argus run "LibreOffice Writer খুলে লিখুন: আমার নাম আর্গাস"
 ```
-Or press **Super+Alt+A**, say it, and press the shortcut again.
+No terminal needed: press **Super+Alt+Space** (or click **Argus** in the app grid) and type the task into
+the command bar. Or press **Super+Alt+A**, say it, and press the shortcut again.
 
 OpenAI's Skydive brought voice-controlled computer use to the Mac. Argus is an independent,
 open-source take on the same idea for Linux. It is not affiliated with OpenAI.
@@ -38,7 +39,8 @@ You stay in control:
 
 - **Move the mouse or press Ctrl+Super+Esc** and Argus stops at once.
 - **It asks before anything that can't be undone:** sending, deleting, paying, posting, overwriting a file, or
-  pressing Enter in a chat app or a terminal. It waits for your answer. There is no timer.
+  pressing Enter in a chat app. It waits for your answer. There is no timer.
+- **It stays out of terminals.** It won't type commands into a terminal unless your task is about the terminal.
 - **It never types into password fields.** It refuses to touch password managers and banking apps (a list you can edit).
 - **Screenshots are deleted** as soon as they are read. Nothing is saved unless you turn it on.
 
@@ -63,7 +65,7 @@ Then:
 1. Log out and back in, so GNOME loads the extension.
 2. Run `argus grant` and turn on **Allow remote interaction**. You only do this once.
 3. Run `argus doctor`; every line should say `ok`.
-4. Run `argus demo` to see the overlay, then try a real task.
+4. Press **Super+Alt+Space** and type a task, or run `argus demo` to see the overlay.
 
 `./uninstall.sh` removes everything. Add `--purge` to also delete your key and the model.
 
@@ -90,8 +92,28 @@ Measured on one machine (Ryzen, GNOME 50) on 17 Dec 2026. These are small task s
 | Task set | Result | Time |
 |---|---|---|
 | 10 test-window tasks (forms, dropdowns, Bangla text, a refused delete) | 10/10 | 6.9 s per task, 2.4 s per step |
-| 7 real-app tasks (Files, Brave, Calculator, Text Editor, Settings, LibreOffice in Bangla) | 7/7 | 8–42 s per task |
+| 7 real-app tasks (Files, Brave, Calculator, Text Editor, Settings, LibreOffice in Bangla) | 7/7 | 113 s in total, 10–37 s per task |
 | Text Editor: type a note and save it to a folder | 4/4 runs | 13–18 s (74 s before `save_as`) |
+
+## Running it fully local (experimental)
+
+Argus talks to any OpenAI-compatible server, so it can run with [Ollama](https://ollama.com) and no cloud:
+
+```bash
+ollama pull qwen3.5:4b
+ARGUS_BASE_URL=http://localhost:11434/v1 ARGUS_MODEL=qwen3.5:4b ARGUS_REASONING_EFFORT=none argus run "…"
+```
+
+Or put `base_url`, `model` and `"reasoning_effort": "none"` in the config. No API key is needed for a local
+server. Raise Ollama's context to at least 12k tokens, because element lists can be long.
+
+On a 6 GB GTX 1660 Super this is **not good enough yet**:
+- **Agreement:** replaying 45 recorded steps (`bench/replay.py`), `qwen3.5:4b` chose the same action as the
+  successful runs 62% of the time. DeepSeek scored 84%.
+- **Speed:** about 8 s per step, against about 1 s for DeepSeek.
+- **Live tasks:** it passed a simple one and failed a three-click one.
+
+A GPU with more memory and a larger vision model should do much better. Results are welcome.
 
 ## Limitations
 
@@ -99,6 +121,7 @@ Measured on one machine (Ryzen, GNOME 50) on 17 Dec 2026. These are small task s
 - It decides one action per model call. Long tasks take many steps.
 - It is weak at games and canvas-heavy apps.
 - Push-to-talk, not always listening.
+- A fully local model works, but it is still weak on a 6 GB GPU (see above).
 - Bangla *typing* works well. Bangla *speech* needs a Sarvam key; without one, Whisper handles it poorly.
 - The bridge extension's D-Bus service can be called by any program in your session. It reports window
   titles and positions and can set the clipboard. Sandboxed Flatpak apps can't reach it.
@@ -122,7 +145,9 @@ argus tree                             # print what Argus sees in the focused wi
 ```
 
 Configuration lives in `~/.config/argus/config.json`:
-- `deepseek_api_key`
+- `deepseek_api_key` (or `api_key`)
+- `base_url`
+- `reasoning_effort`
 - `model`
 - `max_steps`
 - `vision`: `auto`, `always` or `never`
@@ -130,7 +155,11 @@ Configuration lives in `~/.config/argus/config.json`:
 - `sarvam_api_key`
 - `whisper_model`
 
-The environment variables `DEEPSEEK_API_KEY`, `SARVAM_API_KEY` and `ARGUS_VISION` override these.
+The environment variables `DEEPSEEK_API_KEY`, `SARVAM_API_KEY`, `ARGUS_BASE_URL`, `ARGUS_MODEL`,
+`ARGUS_REASONING_EFFORT` and `ARGUS_VISION` override these.
+
+`python3 bench/replay.py --model <name> --base-url <url>` scores any model on recorded steps without
+touching the desktop.
 
 ## Credits
 

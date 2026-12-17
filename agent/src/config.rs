@@ -6,7 +6,11 @@ use std::path::PathBuf;
 #[derive(Debug, Clone, Deserialize)]
 #[serde(default)]
 pub struct Config {
+    /// API key for the model server (DeepSeek by default). Not needed for a local server.
+    #[serde(alias = "api_key")]
     pub deepseek_api_key: Option<String>,
+    /// Sent as "reasoning_effort" when set, e.g. "none" to switch off thinking on local models.
+    pub reasoning_effort: Option<String>,
     pub model: String,
     pub base_url: String,
     pub max_steps: usize,
@@ -30,6 +34,7 @@ impl Default for Config {
     fn default() -> Self {
         Self {
             deepseek_api_key: None,
+            reasoning_effort: None,
             model: "deepseek-flash".into(),
             base_url: "https://api.deepseek.com".into(),
             max_steps: 25,
@@ -75,6 +80,12 @@ impl Config {
         if let Ok(k) = std::env::var("SARVAM_API_KEY") {
             if !k.trim().is_empty() { cfg.sarvam_api_key = Some(k.trim().to_string()); }
         }
+        for (var, slot) in [("ARGUS_BASE_URL", &mut cfg.base_url), ("ARGUS_MODEL", &mut cfg.model)] {
+            if let Ok(v) = std::env::var(var) { if !v.trim().is_empty() { *slot = v.trim().to_string(); } }
+        }
+        if let Ok(v) = std::env::var("ARGUS_REASONING_EFFORT") {
+            if !v.trim().is_empty() { cfg.reasoning_effort = Some(v.trim().to_string()); }
+        }
         if let Ok(v) = std::env::var("ARGUS_VISION") {
             if !v.trim().is_empty() { cfg.vision = v.trim().to_lowercase(); }
         }
@@ -90,7 +101,14 @@ impl Config {
         self.whisper_model.as_ref().map(PathBuf::from).unwrap_or_else(|| data_dir().join(default))
     }
 
+    /// A model server on this machine (Ollama, llama.cpp, LM Studio): no key, more patience.
+    pub fn is_local(&self) -> bool {
+        let u = self.base_url.to_lowercase();
+        ["://localhost", "://127.", "://[::1]", "://0.0.0.0"].iter().any(|h| u.contains(h))
+    }
+
     pub fn api_key(&self) -> Result<&str> {
+        if self.deepseek_api_key.is_none() && self.is_local() { return Ok("none"); }
         self.deepseek_api_key.as_deref().context(
             "no DeepSeek key: set DEEPSEEK_API_KEY or put \"deepseek_api_key\" in ~/.config/argus/config.json")
     }

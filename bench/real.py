@@ -72,7 +72,7 @@ def main():
             saved = gs(*t["restore"]) if "restore" in t else None
             t0 = time.time()
             try:
-                r = subprocess.run([AGENT, "run", t["task"]], input="y\n", capture_output=True, text=True,
+                r = subprocess.run([AGENT, "run", t["task"]], input="n\n", capture_output=True, text=True,
                                    timeout=t.get("timeout", 300))
                 log = r.stdout + r.stderr
             except subprocess.TimeoutExpired as e:

@@ -99,6 +99,27 @@ if [[ "$(gsettings get org.gnome.shell disable-user-extensions)" == "true" ]]; t
 fi
 ok "GNOME extension $UUID (loads at next login)"
 
+# ---------------------------------------------------------------- 4b. app launcher
+ICON_DIR="$HOME/.local/share/icons/hicolor/scalable/apps"
+APP_DIR="$HOME/.local/share/applications"
+mkdir -p "$ICON_DIR" "$APP_DIR"
+cp "$ROOT/bridge-extension/$UUID/argus-eye.svg" "$ICON_DIR/argus.svg"
+cat > "$APP_DIR/argus.desktop" <<DESKTOP
+[Desktop Entry]
+Type=Application
+Name=Argus
+GenericName=Desktop agent
+Comment=Tell your desktop what to do, by voice or text
+Exec=$BIN_DIR/argus open
+Icon=argus
+Terminal=false
+Categories=Utility;Accessibility;
+Keywords=assistant;agent;voice;AI;automation;
+StartupNotify=false
+DESKTOP
+update-desktop-database "$APP_DIR" 2>/dev/null || true
+ok "Argus in the app grid (opens the command bar; also Super+Alt+Space)"
+
 # ---------------------------------------------------------------- 5. accessibility
 gsettings set org.gnome.desktop.interface toolkit-accessibility true
 ok "accessibility bus on (apps expose their buttons and fields)"
@@ -152,7 +173,8 @@ bold "Almost done:"
 echo "  1. Log out and log back in (GNOME loads the Argus extension at login)."
 echo "  2. Run:  argus grant    → allow remote interaction once (turn ON \"Allow remote interaction\")"
 echo "  3. Run:  argus doctor   → every line should say ok"
-echo "  4. Try:  argus demo     → plays the on-screen animations"
+echo "  4. Press Super+Alt+Space (or click Argus in the app grid) and type a task.
+     Or:   argus demo     → plays the on-screen animations"
 echo "           argus run \"open Calculator and work out 12 times 34\""
 (( VOICE )) && echo "           or press Super+Alt+A, speak, press it again."
 echo
