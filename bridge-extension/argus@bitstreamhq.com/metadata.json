@@ -1,0 +1,12 @@
+{
+  "uuid": "argus@bitstreamhq.com",
+  "name": "Argus",
+  "description": "Bridge for Argus, the voice/text desktop agent: window positions, the on-screen overlay and the stop shortcut.",
+  "shell-version": [
+    "48",
+    "49",
+    "50"
+  ],
+  "version": 4,
+  "settings-schema": "org.gnome.shell.extensions.argus"
+}

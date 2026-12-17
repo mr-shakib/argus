@@ -1,0 +1,58 @@
+[
+ {
+  "id": "R1",
+  "app": "Files",
+  "task": "Open Files and go to the folder argus-bench in my home folder, then open the folder alpha inside it.",
+  "check": "any(w['title'] == 'alpha' for w in wins)",
+  "close_title": "alpha"
+ },
+ {
+  "id": "R2",
+  "app": "Files",
+  "task": "In Files, inside the argus-bench folder in my home folder, create a new folder named reports.",
+  "check": "os.path.isdir(B + '/reports')",
+  "close_title": "argus-bench"
+ },
+ {
+  "id": "R3",
+  "app": "Brave",
+  "task": "Open a new Brave window and go to example.com",
+  "check": "any('Example Domain' in w['title'] for w in wins)",
+  "close_title": "Example Domain",
+  "close_keys": "ctrl+shift+w"
+ },
+ {
+  "id": "R4",
+  "app": "Calculator",
+  "task": "Open Calculator and work out 1234 times 56.",
+  "check": "'69104' in tree('Calculator') or '69,104' in tree('Calculator')",
+  "close_title": "Calculator"
+ },
+ {
+  "id": "R5",
+  "app": "Text Editor",
+  "task": "Open Text Editor, type 'Argus test 42' and save it as argus-note.txt in the argus-bench folder in my home folder.",
+  "check": "open(B + '/argus-note.txt').read().strip() == 'Argus test 42'",
+  "close_title": "argus-note",
+  "close_keys": "ctrl+w"
+ },
+ {
+  "id": "R6",
+  "app": "Settings",
+  "task": "Open Settings and turn on Night Light.",
+  "check": "gs('org.gnome.settings-daemon.plugins.color', 'night-light-enabled') == 'true'",
+  "close_title": "Settings",
+  "restore": [
+   "org.gnome.settings-daemon.plugins.color",
+   "night-light-enabled"
+  ]
+ },
+ {
+  "id": "R7",
+  "app": "LibreOffice",
+  "task": "Open LibreOffice Writer, write the line: আমার নাম আর্গাস — then save it as argus-bangla.odt in the argus-bench folder in my home folder.",
+  "check": "'আমার নাম আর্গাস' in odt(B + '/argus-bangla.odt')",
+  "close_title": "argus-bangla",
+  "timeout": 400
+ }
+]

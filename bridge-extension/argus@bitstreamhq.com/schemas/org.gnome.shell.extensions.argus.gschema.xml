@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<schemalist>
+  <schema id="org.gnome.shell.extensions.argus" path="/org/gnome/shell/extensions/argus/">
+    <key name="stop-agent" type="as">
+      <default><![CDATA[['<Control><Super>Escape']]]></default>
+      <summary>Stop the desktop agent immediately</summary>
+    </key>
+  </schema>
+</schemalist>

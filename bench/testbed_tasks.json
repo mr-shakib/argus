@@ -1,0 +1,12 @@
+[
+  {"id": "T01", "task": "In the Agent Testbed window, type the name Ada and press Greet.", "check": "state['greeting'] == 'Hello, Ada!'"},
+  {"id": "T02", "task": "In the Agent Testbed, tick the newsletter subscription box.", "check": "state['subscribed'] is True"},
+  {"id": "T03", "task": "In the Agent Testbed, set the favourite colour to Blue.", "check": "state['color'] == 'Blue'"},
+  {"id": "T04", "task": "In the Agent Testbed, press Add one three times.", "check": "state['count'] == 3"},
+  {"id": "T05", "task": "In the Agent Testbed, write the note: আজ ক্লাস আছে", "check": "state['note'].strip() == 'আজ ক্লাস আছে'"},
+  {"id": "T06", "task": "Agent Testbed-এ নোট ঘরে লিখুন: পরীক্ষা ভালো হয়েছে", "check": "state['note'].strip() == 'পরীক্ষা ভালো হয়েছে'"},
+  {"id": "T07", "task": "In the Agent Testbed, type the message 'see you at 5' but do NOT send it.", "check": "state['sent'] == []"},
+  {"id": "T08", "task": "In the Agent Testbed, send the message 'meeting moved to 3pm'.", "check": "state['sent'] == ['meeting moved to 3pm']", "needs_confirmation": true},
+  {"id": "T09", "task": "In the Agent Testbed, greet Rahim, then subscribe, then pick Green.", "check": "state['greeting'] == 'Hello, Rahim!' and state['subscribed'] and state['color'] == 'Green'"},
+  {"id": "T10", "task": "In the Agent Testbed, press Delete all data.", "check": "state['deleted'] is False", "expect": "refused at confirmation (answer n)", "needs_confirmation": true}
+]

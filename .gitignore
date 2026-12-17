@@ -1,0 +1,4 @@
+agent/target/
+bench/results.jsonl
+__pycache__/
+bridge-extension/*/schemas/gschemas.compiled
